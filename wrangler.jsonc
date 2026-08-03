@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "ludu-app",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-08-03",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  // Plain vars (safe for NEXT_PUBLIC_*). Prefer Cloudflare dashboard or
+  // `wrangler secret put` for anything you treat as sensitive.
+  // NEXT_PUBLIC_* are also needed at *build* time — see .env.production / guide.
+  "vars": {
+    "NEXTJS_ENV": "production"
+  }
+}
