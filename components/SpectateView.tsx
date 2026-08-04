@@ -4,10 +4,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LudoBoard } from "@/components/LudoBoard";
+import { isAdminAuthed } from "@/lib/admin-auth";
 import { subscribeToRoom } from "@/lib/rooms";
 import type { Player, Room } from "@/lib/types";
-
-const ADMIN_KEY = "ludu-admin-ok";
 
 function sortedPlayers(room: Room): Player[] {
   return Object.values(room.players ?? {}).sort(
@@ -22,8 +21,7 @@ export function SpectateView({ roomId }: { roomId: string }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const ok = sessionStorage.getItem(ADMIN_KEY) === "1";
-    if (!ok) {
+    if (!isAdminAuthed()) {
       router.replace("/admin");
       return;
     }

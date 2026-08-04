@@ -239,6 +239,12 @@ export function applyRoll(game: GameState, dice: number): GameState {
     return { ...game, message: "Move a highlighted token first." };
   }
 
+  const lastRoll = {
+    value: dice,
+    at: Date.now(),
+    color: game.turnColor,
+  };
+
   let consecutiveSixes = game.consecutiveSixes;
   if (dice === 6) {
     consecutiveSixes += 1;
@@ -254,6 +260,7 @@ export function applyRoll(game: GameState, dice: number): GameState {
       consecutiveSixes: 0,
       selectableTokenIds: [],
       turnColor,
+      lastRoll,
       message: `${label(game.turnColor)} rolled three 6s — turn skipped. ${label(turnColor)}'s turn.`,
     };
   }
@@ -262,6 +269,7 @@ export function applyRoll(game: GameState, dice: number): GameState {
     ...game,
     dice,
     consecutiveSixes,
+    lastRoll,
     message: `${label(game.turnColor)} rolled ${dice}`,
   };
 
@@ -411,7 +419,14 @@ export function sanitizeGame(game: GameState): GameState {
     }));
   }
 
-  return {
+  const color =
+    game.lastRoll?.color && PLAYER_COLORS.includes(game.lastRoll.color)
+      ? game.lastRoll.color
+      : PLAYER_COLORS.includes(game.turnColor)
+        ? game.turnColor
+        : PLAYER_COLORS[0];
+
+  const sanitized: GameState = {
     tokens,
     turnColor: game.turnColor,
     dice: game.dice == null ? null : Number(game.dice),
@@ -420,6 +435,19 @@ export function sanitizeGame(game: GameState): GameState {
     message: game.message ?? "",
     winner: game.winner ?? null,
     activeColors: [...game.activeColors],
-    startedAt: game.startedAt,
   };
+
+  if (game.startedAt != null && Number.isFinite(Number(game.startedAt))) {
+    sanitized.startedAt = Number(game.startedAt);
+  }
+
+  if (game.lastRoll && Number.isFinite(Number(game.lastRoll.value))) {
+    sanitized.lastRoll = {
+      value: Number(game.lastRoll.value),
+      at: Number(game.lastRoll.at ?? Date.now()),
+      color,
+    };
+  }
+
+  return sanitized;
 }

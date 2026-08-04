@@ -29,6 +29,8 @@ export type GameState = {
   winner: PlayerColor | null;
   activeColors: PlayerColor[];
   startedAt?: number;
+  /** Latest roll for UI animation (kept after auto-moves clear dice) */
+  lastRoll?: { value: number; at: number; color: PlayerColor };
 };
 
 export type MatchPlayerResult = {

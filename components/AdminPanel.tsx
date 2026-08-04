@@ -12,9 +12,8 @@ import {
 } from "@/lib/rooms";
 import { deleteMatchResult, subscribeToResults } from "@/lib/results";
 import type { MatchResult, Room, RoomStatus } from "@/lib/types";
+import { isAdminAuthed, setAdminAuthed } from "@/lib/admin-auth";
 import { isFirebaseConfigured } from "@/lib/firebase";
-
-const ADMIN_KEY = "ludu-admin-ok";
 
 function playerCount(room: Room): number {
   return Object.keys(room.players ?? {}).length;
@@ -31,6 +30,7 @@ export function AdminPanel() {
   const expectedPassword =
     process.env.NEXT_PUBLIC_ADMIN_PASSWORD?.trim() || "admin123";
 
+  const [authReady, setAuthReady] = useState(false);
   const [authed, setAuthed] = useState(false);
   const [loginPass, setLoginPass] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
@@ -46,8 +46,8 @@ export function AdminPanel() {
   const creatingRef = useRef(false);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    setAuthed(sessionStorage.getItem(ADMIN_KEY) === "1");
+    setAuthed(isAdminAuthed());
+    setAuthReady(true);
   }, []);
 
   useEffect(() => {
@@ -63,7 +63,7 @@ export function AdminPanel() {
   function handleLogin(event: FormEvent) {
     event.preventDefault();
     if (loginPass === expectedPassword) {
-      sessionStorage.setItem(ADMIN_KEY, "1");
+      setAdminAuthed(true);
       setAuthed(true);
       setLoginError(null);
     } else {
@@ -72,7 +72,7 @@ export function AdminPanel() {
   }
 
   function logout() {
-    sessionStorage.removeItem(ADMIN_KEY);
+    setAdminAuthed(false);
     setAuthed(false);
   }
 
@@ -131,6 +131,19 @@ export function AdminPanel() {
   );
   const waitingCount = rooms.filter((r) => r.status === "waiting").length;
   const liveCount = rooms.filter((r) => r.status === "playing").length;
+
+  if (!authReady) {
+    return (
+      <div className="admin-page">
+        <div className="admin-glow" aria-hidden />
+        <div className="admin-login">
+          <p className="admin-kicker">Ludoo · Control</p>
+          <h1>Loading…</h1>
+          <p className="admin-lead">Restoring your session.</p>
+        </div>
+      </div>
+    );
+  }
 
   if (!authed) {
     return (

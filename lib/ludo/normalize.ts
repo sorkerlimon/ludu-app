@@ -30,7 +30,25 @@ export function normalizeGame(raw: GameState | null | undefined): GameState | un
     }));
   }
 
-  return {
+  const lastRollRaw = raw.lastRoll;
+  const rollColor = PLAYER_COLORS.includes(lastRollRaw?.color as PlayerColor)
+    ? (lastRollRaw!.color as PlayerColor)
+    : PLAYER_COLORS.includes(raw.turnColor as PlayerColor)
+      ? (raw.turnColor as PlayerColor)
+      : PLAYER_COLORS[0];
+
+  const lastRoll =
+    lastRollRaw &&
+    typeof lastRollRaw === "object" &&
+    Number.isFinite(Number(lastRollRaw.value))
+      ? {
+          value: Number(lastRollRaw.value),
+          at: Number(lastRollRaw.at ?? 0),
+          color: rollColor,
+        }
+      : undefined;
+
+  const normalized: GameState = {
     tokens,
     turnColor: raw.turnColor,
     dice: raw.dice == null ? null : Number(raw.dice),
@@ -42,6 +60,14 @@ export function normalizeGame(raw: GameState | null | undefined): GameState | un
       activeColors.length > 0
         ? activeColors
         : PLAYER_COLORS.filter((c) => tokens[c].length > 0),
-    startedAt: raw.startedAt == null ? undefined : Number(raw.startedAt),
   };
+
+  if (raw.startedAt != null) {
+    normalized.startedAt = Number(raw.startedAt);
+  }
+  if (lastRoll) {
+    normalized.lastRoll = lastRoll;
+  }
+
+  return normalized;
 }
