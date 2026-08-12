@@ -155,6 +155,17 @@ export function RoomLobby({ roomId }: { roomId: string }) {
     }
   }
 
+  function handleRollAnimationDone(game: NonNullable<Room["game"]>) {
+    if (game.winner || game.dice == null) return;
+    const meNow = room?.players?.[self.id];
+    if (!meNow || meNow.color !== game.turnColor) return;
+    const ids = (game.selectableTokenIds ?? []).map(Number);
+    // Only auto-move when exactly one legal piece — after dice animation
+    if (ids.length === 1) {
+      void handleMove(ids[0]);
+    }
+  }
+
   return (
     <div className={`room-shell wide ${playing ? "is-playing" : ""}`}>
       {playing && (
@@ -291,6 +302,7 @@ export function RoomLobby({ roomId }: { roomId: string }) {
           players={players}
           onRoll={handleRoll}
           onMoveToken={handleMove}
+          onRollAnimationDone={handleRollAnimationDone}
           busy={busy || room.status === "finished"}
         />
       )}

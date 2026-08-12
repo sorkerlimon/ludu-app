@@ -17,12 +17,14 @@ type Props = {
   players: Player[];
   onRoll: () => void | Promise<void>;
   onMoveToken: (tokenId: number) => void;
+  /** Fired after dice spin + number reveal — safe time to auto-move */
+  onRollAnimationDone?: (game: GameState) => void;
   busy?: boolean;
 };
 
 const DICE_FACES = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
 const ROLL_MS = 1000;
-const REVEAL_MS = 1800;
+const REVEAL_MS = 1200;
 const SPIN_MS = 80;
 
 export function LudoBoard({
@@ -31,6 +33,7 @@ export function LudoBoard({
   players,
   onRoll,
   onMoveToken,
+  onRollAnimationDone,
   busy,
 }: Props) {
   const isMyTurn = myColor != null && myColor === game.turnColor;
@@ -49,6 +52,13 @@ export function LudoBoard({
   const spinTimer = useRef<number | null>(null);
   const revealTimer = useRef<number | null>(null);
   const faceTimer = useRef<number | null>(null);
+  const gameRef = useRef(game);
+  const onDoneRef = useRef(onRollAnimationDone);
+  gameRef.current = game;
+  onDoneRef.current = onRollAnimationDone;
+
+  const diceAnimating = rolling || boardBurst != null;
+  const canMoveNow = canMove && !diceAnimating;
 
   const tokensByCell = new Map<
     string,
@@ -64,7 +74,7 @@ export function LudoBoard({
         color,
         tokenId: token.id,
         selectable:
-          canMove &&
+          canMoveNow &&
           color === game.turnColor &&
           (game.selectableTokenIds ?? [])
             .map(Number)
@@ -114,6 +124,7 @@ export function LudoBoard({
     setDiceSeat(null);
     animating.current = false;
     revealTimer.current = null;
+    onDoneRef.current?.(gameRef.current);
   }
 
   function reveal(value: number) {
@@ -336,7 +347,7 @@ export function LudoBoard({
                       style={{
                         transform: `translate(${idx * 4}px, ${idx * -3}px)`,
                       }}
-                      disabled={!piece.selectable || busy || rolling}
+                      disabled={!piece.selectable || busy || diceAnimating}
                       onClick={() => onMoveToken(piece.tokenId)}
                       aria-label={`${piece.color} token ${piece.tokenId + 1}`}
                     />

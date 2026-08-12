@@ -87,18 +87,10 @@ export async function rollDice(
   }
 
   const value = rollDiceValue();
-  let next = applyRoll(game, value);
+  const next = applyRoll(game, value);
 
-  // Auto-complete when only one legal token — opponent won't wait on a click
-  if (next.dice != null && next.selectableTokenIds.length === 1) {
-    next = applyMove(next, next.selectableTokenIds[0]);
-  }
-
+  // Only write the roll — auto-move waits until dice animation finishes in the UI
   await set(gameRef(roomId), sanitizeGame(next));
-
-  if (next.winner) {
-    await finishMatch(roomId, room, next);
-  }
 }
 
 export async function moveToken(

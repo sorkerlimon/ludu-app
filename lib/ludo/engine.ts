@@ -299,7 +299,7 @@ export function applyRoll(game: GameState, dice: number): GameState {
     selectableTokenIds: legal,
     message:
       legal.length === 1
-        ? `${label(game.turnColor)} rolled ${dice} — moving…`
+        ? `${label(game.turnColor)} rolled ${dice}`
         : `${label(game.turnColor)} rolled ${dice} — choose a token.`,
   };
 }
