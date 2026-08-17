@@ -168,6 +168,9 @@ export function isMoveValid(
 
   for (let i = 0; i < steps.length; i += 1) {
     const abs = steps[i];
+    // Star / start squares: opponents do not block — share the cell and go forward
+    if (isSafeAbsolute(abs)) continue;
+
     const block = blockColorAt(game.tokens, game.activeColors, abs, exclude);
     if (block && block !== color) return false;
 
@@ -175,6 +178,7 @@ export function isMoveValid(
     if (isLanding) {
       const occ = occupantsAt(game.tokens, game.activeColors, abs, exclude);
       const enemies = occ.filter((o) => o.color !== color);
+      // Two or more enemies already there: cannot land (except to capture a lone piece)
       if (enemies.length >= 2) return false;
     }
   }
