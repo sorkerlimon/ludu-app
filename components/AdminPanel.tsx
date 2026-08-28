@@ -13,7 +13,7 @@ import {
 import { deleteMatchResult, subscribeToResults } from "@/lib/results";
 import type { MatchResult, Room, RoomStatus } from "@/lib/types";
 import { isAdminAuthed, setAdminAuthed } from "@/lib/admin-auth";
-import { isFirebaseConfigured } from "@/lib/firebase";
+import { ensureFirebaseAuth, isFirebaseConfigured } from "@/lib/firebase";
 
 function playerCount(room: Room): number {
   return Object.keys(room.players ?? {}).length;
@@ -52,9 +52,32 @@ export function AdminPanel() {
 
   useEffect(() => {
     if (!authed || !configured) return;
-    const unsubRooms = subscribeToAllRooms(setRooms);
+    let cancelled = false;
+
+    void ensureFirebaseAuth()
+      .then(() => {
+        if (cancelled) return;
+        setError(null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : "Firebase auth failed.";
+        setError(
+          msg.includes("admin-restricted-operation") ||
+            msg.includes("OPERATION_NOT_ALLOWED")
+            ? "Enable Anonymous sign-in in Firebase Authentication, then refresh."
+            : msg.includes("permission") || msg.includes("PERMISSION")
+              ? "Permission denied — check Realtime Database rules and Anonymous Auth."
+              : msg,
+        );
+      });
+
+    const unsubRooms = subscribeToAllRooms((next) => {
+      setRooms(next);
+    });
     const unsubResults = subscribeToResults(setResults);
     return () => {
+      cancelled = true;
       unsubRooms();
       unsubResults();
     };

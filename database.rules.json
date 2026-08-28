@@ -1,6 +1,15 @@
 {
   "rules": {
-    ".read": true,
-    ".write": true
+    "rooms": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+      "$roomId": {
+        ".validate": "!newData.exists() || (newData.hasChildren(['id', 'password', 'status', 'maxPlayers', 'createdAt']))"
+      }
+    },
+    "results": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    }
   }
 }

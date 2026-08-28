@@ -1,7 +1,7 @@
 "use client";
 
 import { onValue, push, ref, remove, set, type Unsubscribe } from "firebase/database";
-import { getDb } from "./firebase";
+import { getDb, ensureFirebaseAuth } from "./firebase";
 import { FINISHED } from "./ludo/board";
 import type {
   GameState,
@@ -98,6 +98,7 @@ export function buildForfeitResult(input: {
 }
 
 export async function saveMatchResult(result: MatchResult): Promise<void> {
+  await ensureFirebaseAuth();
   const entryRef = push(resultsRootRef());
   const payload: MatchResult = {
     ...result,
@@ -109,31 +110,48 @@ export async function saveMatchResult(result: MatchResult): Promise<void> {
 export function subscribeToResults(
   onResults: (results: MatchResult[]) => void,
 ): Unsubscribe {
-  return onValue(resultsRootRef(), (snapshot) => {
-    if (!snapshot.exists()) {
+  let unsub: Unsubscribe | null = null;
+  let cancelled = false;
+
+  void ensureFirebaseAuth()
+    .then(() => {
+      if (cancelled) return;
+      unsub = onValue(resultsRootRef(), (snapshot) => {
+        if (!snapshot.exists()) {
+          onResults([]);
+          return;
+        }
+        const raw = snapshot.val() as Record<string, MatchResult>;
+        const list: MatchResult[] = Object.entries(raw).map(([id, result]) => {
+          const playersRaw = result.players;
+          const players = (
+            Array.isArray(playersRaw)
+              ? playersRaw
+              : Object.values(playersRaw ?? {})
+          ) as MatchPlayerResult[];
+          return {
+            ...result,
+            id: result.id || id,
+            players,
+          };
+        });
+        list.sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0));
+        onResults(list);
+      });
+    })
+    .catch((err) => {
       onResults([]);
-      return;
-    }
-    const raw = snapshot.val() as Record<string, MatchResult>;
-    const list: MatchResult[] = Object.entries(raw).map(([id, result]) => {
-      const playersRaw = result.players;
-      const players = (
-        Array.isArray(playersRaw)
-          ? playersRaw
-          : Object.values(playersRaw ?? {})
-      ) as MatchPlayerResult[];
-      return {
-        ...result,
-        id: result.id || id,
-        players,
-      };
+      console.error(err);
     });
-    list.sort((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0));
-    onResults(list);
-  });
+
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
 }
 
 export async function deleteMatchResult(resultId: string): Promise<void> {
+  await ensureFirebaseAuth();
   await remove(ref(getDb(), `results/${resultId}`));
 }
 

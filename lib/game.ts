@@ -1,7 +1,7 @@
 "use client";
 
 import { get, ref, set, update } from "firebase/database";
-import { getDb } from "./firebase";
+import { getDb, ensureFirebaseAuth } from "./firebase";
 import {
   applyMove,
   applyRoll,
@@ -32,6 +32,7 @@ export function activeColorsFromPlayers(
 }
 
 export async function startGame(roomId: string, hostId: string): Promise<void> {
+  await ensureFirebaseAuth();
   const snapshot = await get(roomRef(roomId));
   if (!snapshot.exists()) {
     throw new Error("Room not found.");
@@ -68,6 +69,7 @@ export async function rollDice(
   roomId: string,
   localPlayer: LocalPlayer,
 ): Promise<void> {
+  await ensureFirebaseAuth();
   const snapshot = await get(roomRef(roomId));
   if (!snapshot.exists()) throw new Error("Room not found.");
   const room = snapshot.val() as Room;
@@ -98,6 +100,7 @@ export async function moveToken(
   localPlayer: LocalPlayer,
   tokenId: number,
 ): Promise<void> {
+  await ensureFirebaseAuth();
   const snapshot = await get(roomRef(roomId));
   if (!snapshot.exists()) throw new Error("Room not found.");
   const room = snapshot.val() as Room;

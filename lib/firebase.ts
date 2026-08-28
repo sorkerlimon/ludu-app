@@ -1,4 +1,5 @@
 import { FirebaseApp, getApp, getApps, initializeApp } from "firebase/app";
+import { getAuth, signInAnonymously, type Auth } from "firebase/auth";
 import { Database, getDatabase } from "firebase/database";
 
 const firebaseConfig = {
@@ -35,4 +36,27 @@ function getFirebaseApp(): FirebaseApp {
 
 export function getDb(): Database {
   return getDatabase(getFirebaseApp());
+}
+
+export function getFirebaseAuth(): Auth {
+  return getAuth(getFirebaseApp());
+}
+
+let authPromise: Promise<void> | null = null;
+
+/** Firebase rules require auth != null — sign in anonymously once per session. */
+export function ensureFirebaseAuth(): Promise<void> {
+  if (!authPromise) {
+    authPromise = (async () => {
+      const auth = getFirebaseAuth();
+      await auth.authStateReady();
+      if (!auth.currentUser) {
+        await signInAnonymously(auth);
+      }
+    })().catch((err) => {
+      authPromise = null;
+      throw err;
+    });
+  }
+  return authPromise;
 }

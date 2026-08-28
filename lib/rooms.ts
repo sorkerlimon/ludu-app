@@ -10,7 +10,7 @@ import {
   update,
   type Unsubscribe,
 } from "firebase/database";
-import { getDb } from "./firebase";
+import { getDb, ensureFirebaseAuth } from "./firebase";
 import { normalizeGame } from "./ludo/normalize";
 import { sanitizeGame } from "./ludo/engine";
 import { pickJoinColor } from "./ludo/seating";
@@ -52,6 +52,7 @@ export async function createRoom(
   password: string,
   maxPlayers = 4,
 ): Promise<Room> {
+  await ensureFirebaseAuth();
   const roomId = generateRoomId();
   const now = Date.now();
 
@@ -89,6 +90,7 @@ export async function joinRoom(
   password: string,
   localPlayer: LocalPlayer,
 ): Promise<Room> {
+  await ensureFirebaseAuth();
   const id = roomId.trim().toUpperCase();
   const snapshot = await get(roomRef(id));
 
@@ -155,26 +157,42 @@ export function subscribeToRoom(
   roomId: string,
   onRoom: (room: Room | null) => void,
 ): Unsubscribe {
-  return onValue(roomRef(roomId), (snapshot) => {
-    if (!snapshot.exists()) {
+  let unsub: Unsubscribe | null = null;
+  let cancelled = false;
+
+  void ensureFirebaseAuth()
+    .then(() => {
+      if (cancelled) return;
+      unsub = onValue(roomRef(roomId), (snapshot) => {
+        if (!snapshot.exists()) {
+          onRoom(null);
+          return;
+        }
+        const data = snapshot.val() as Room;
+        onRoom({
+          ...data,
+          id: roomId.toUpperCase(),
+          game: normalizeGame(data.game),
+          lastResult: data.lastResult
+            ? {
+                ...data.lastResult,
+                players: Array.isArray(data.lastResult.players)
+                  ? data.lastResult.players
+                  : Object.values(data.lastResult.players ?? {}),
+              }
+            : undefined,
+        });
+      });
+    })
+    .catch((err) => {
       onRoom(null);
-      return;
-    }
-    const data = snapshot.val() as Room;
-    onRoom({
-      ...data,
-      id: roomId.toUpperCase(),
-      game: normalizeGame(data.game),
-      lastResult: data.lastResult
-        ? {
-            ...data.lastResult,
-            players: Array.isArray(data.lastResult.players)
-              ? data.lastResult.players
-              : Object.values(data.lastResult.players ?? {}),
-          }
-        : undefined,
+      console.error(err);
     });
-  });
+
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
 }
 
 export async function setPlayerOnline(
@@ -182,6 +200,7 @@ export async function setPlayerOnline(
   playerId: string,
   online: boolean,
 ): Promise<void> {
+  await ensureFirebaseAuth();
   await update(playerRef(roomId, playerId), { online });
   if (online) {
     await onDisconnect(playerRef(roomId, playerId)).update({ online: false });
@@ -192,6 +211,7 @@ export async function leaveRoom(
   roomId: string,
   playerId: string,
 ): Promise<void> {
+  await ensureFirebaseAuth();
   const id = roomId.toUpperCase();
   const snapshot = await get(roomRef(id));
   if (!snapshot.exists()) return;
@@ -288,22 +308,38 @@ export async function leaveRoom(
 export function subscribeToAllRooms(
   onRooms: (rooms: Room[]) => void,
 ): Unsubscribe {
-  return onValue(roomsRootRef(), (snapshot) => {
-    if (!snapshot.exists()) {
+  let unsub: Unsubscribe | null = null;
+  let cancelled = false;
+
+  void ensureFirebaseAuth()
+    .then(() => {
+      if (cancelled) return;
+      unsub = onValue(roomsRootRef(), (snapshot) => {
+        if (!snapshot.exists()) {
+          onRooms([]);
+          return;
+        }
+        const raw = snapshot.val() as Record<string, unknown>;
+        const rooms: Room[] = [];
+
+        for (const [id, value] of Object.entries(raw)) {
+          const room = normalizeRoomEntry(id, value);
+          if (room) rooms.push(room);
+        }
+
+        rooms.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+        onRooms(rooms);
+      });
+    })
+    .catch((err) => {
       onRooms([]);
-      return;
-    }
-    const raw = snapshot.val() as Record<string, unknown>;
-    const rooms: Room[] = [];
+      console.error(err);
+    });
 
-    for (const [id, value] of Object.entries(raw)) {
-      const room = normalizeRoomEntry(id, value);
-      if (room) rooms.push(room);
-    }
-
-    rooms.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-    onRooms(rooms);
-  });
+  return () => {
+    cancelled = true;
+    unsub?.();
+  };
 }
 
 /** Ignore non-room junk under /rooms and repair missing fields */
@@ -364,6 +400,7 @@ export async function adminCreateRoom(input: {
   maxPlayers?: number;
   roomId?: string;
 }): Promise<Room> {
+  await ensureFirebaseAuth();
   const roomId = (input.roomId?.trim() || generateRoomId()).toUpperCase();
   const existing = await get(roomRef(roomId));
   if (existing.exists()) {
@@ -389,6 +426,7 @@ export async function adminCreateRoom(input: {
 
 /** Delete rooms missing createdAt/password (corrupt leftovers) */
 export async function adminCleanupBrokenRooms(): Promise<number> {
+  await ensureFirebaseAuth();
   const snapshot = await get(roomsRootRef());
   if (!snapshot.exists()) return 0;
 
@@ -420,6 +458,7 @@ export async function adminUpdateRoom(
     maxPlayers?: number;
   },
 ): Promise<void> {
+  await ensureFirebaseAuth();
   const id = roomId.toUpperCase();
   const snapshot = await get(roomRef(id));
   if (!snapshot.exists()) throw new Error("Room not found.");
@@ -443,10 +482,12 @@ export async function adminUpdateRoom(
 }
 
 export async function adminDeleteRoom(roomId: string): Promise<void> {
+  await ensureFirebaseAuth();
   await remove(roomRef(roomId.toUpperCase()));
 }
 
 export async function adminResetMatch(roomId: string): Promise<void> {
+  await ensureFirebaseAuth();
   const id = roomId.toUpperCase();
   await update(roomRef(id), {
     status: "waiting",
