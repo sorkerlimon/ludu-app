@@ -31,22 +31,24 @@ export function activeColorsFromPlayers(
   );
 }
 
-export async function startGame(roomId: string, hostId: string): Promise<void> {
+export async function startGame(roomId: string): Promise<void> {
   await ensureFirebaseAuth();
   const snapshot = await get(roomRef(roomId));
   if (!snapshot.exists()) {
     throw new Error("Room not found.");
   }
   const room = snapshot.val() as Room;
-  if (room.hostId !== hostId) {
-    throw new Error("Only the host can start the game.");
+  if (room.status === "playing") {
+    throw new Error("Game already started.");
   }
-  const playerList = Object.values(room.players ?? {}).filter((p) => p.online);
-  if (playerList.length < 1) {
-    throw new Error("Need at least 1 online player to start.");
+  const allPlayers = Object.values(room.players ?? {});
+  const onlinePlayers = allPlayers.filter((p) => p.online);
+  const starters = onlinePlayers.length > 0 ? onlinePlayers : allPlayers;
+  if (starters.length < 1) {
+    throw new Error("Need at least 1 player in the room to start.");
   }
 
-  const remapped = remapPlayersToCorners(playerList);
+  const remapped = remapPlayersToCorners(starters);
   const playersUpdate: Record<string, Player> = { ...(room.players ?? {}) };
   for (const p of remapped) {
     playersUpdate[p.id] = { ...playersUpdate[p.id], color: p.color };

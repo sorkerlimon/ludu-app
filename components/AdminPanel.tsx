@@ -10,6 +10,7 @@ import {
   adminUpdateRoom,
   subscribeToAllRooms,
 } from "@/lib/rooms";
+import { startGame } from "@/lib/game";
 import { deleteMatchResult, subscribeToResults } from "@/lib/results";
 import type { MatchResult, Room, RoomStatus } from "@/lib/types";
 import { isAdminAuthed, setAdminAuthed } from "@/lib/admin-auth";
@@ -338,6 +339,13 @@ export function AdminPanel() {
                     `${room.id} reset to waiting`,
                   )
                 }
+                onStart={() =>
+                  run(
+                    room.id,
+                    () => startGame(room.id),
+                    `${room.id} started`,
+                  )
+                }
                 onDelete={() =>
                   run(
                     room.id,
@@ -454,6 +462,7 @@ function RoomCard({
   onSavePassword,
   onStatus,
   onReset,
+  onStart,
   onDelete,
 }: {
   room: Room;
@@ -461,6 +470,7 @@ function RoomCard({
   onSavePassword: (password: string) => void;
   onStatus: (status: RoomStatus) => void;
   onReset: () => void;
+  onStart: () => void;
   onDelete: () => void;
 }) {
   const [password, setPassword] = useState(room.password);
@@ -532,6 +542,16 @@ function RoomCard({
       </div>
 
       <div className="admin-room-actions">
+        {room.status === "waiting" && (
+          <button
+            type="button"
+            className="admin-btn primary compact"
+            disabled={busy || playerCount(room) < 1}
+            onClick={onStart}
+          >
+            Start match
+          </button>
+        )}
         {canSpectate && (
           <Link
             className="admin-btn ghost compact"

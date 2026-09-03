@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { LudoBoard } from "@/components/LudoBoard";
-import { moveToken, rollDice, startGame } from "@/lib/game";
+import { moveToken, rollDice } from "@/lib/game";
 import { getLocalPlayer } from "@/lib/player";
 import {
   leaveRoom,
@@ -35,7 +35,6 @@ export function RoomLobby({ roomId }: { roomId: string }) {
   const [room, setRoom] = useState<Room | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -85,7 +84,6 @@ export function RoomLobby({ roomId }: { roomId: string }) {
 
   const self = localPlayer;
   const players = room ? sortedPlayers(room) : [];
-  const isHost = Boolean(room?.hostId === self.id);
   const onlineCount = players.filter((p) => p.online).length;
   const me = room?.players?.[self.id];
   const playing = room?.status === "playing" || room?.status === "finished";
@@ -116,18 +114,6 @@ export function RoomLobby({ roomId }: { roomId: string }) {
       setError(err instanceof Error ? err.message : "Could not leave.");
       setLeaving(false);
       setLeaveOpen(false);
-    }
-  }
-
-  async function handleStart() {
-    setStarting(true);
-    setError(null);
-    try {
-      await startGame(roomId, self.id);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not start.");
-    } finally {
-      setStarting(false);
     }
   }
 
@@ -256,7 +242,6 @@ export function RoomLobby({ roomId }: { roomId: string }) {
                     <h2>{player.name}</h2>
                     <p>
                       {COLOR_LABEL[color]}
-                      {player.isHost ? " · Host" : ""}
                       {player.id === self.id ? " · You" : ""}
                     </p>
                     <span className="presence">
@@ -280,19 +265,8 @@ export function RoomLobby({ roomId }: { roomId: string }) {
 
       {error && <p className="form-error">{error}</p>}
 
-      {room?.status === "waiting" && isHost && (
-        <button
-          type="button"
-          className="primary-btn start-btn"
-          onClick={handleStart}
-          disabled={starting || onlineCount < 1}
-        >
-          {starting ? "Starting…" : "Start game"}
-        </button>
-      )}
-
-      {room?.status === "waiting" && !isHost && (
-        <p className="form-hint">Waiting for the host to start the game…</p>
+      {room?.status === "waiting" && (
+        <p className="form-hint">Waiting for the admin to start the game…</p>
       )}
 
       {playing && room?.game && (
