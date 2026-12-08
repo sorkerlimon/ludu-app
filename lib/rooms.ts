@@ -85,11 +85,23 @@ export async function createRoom(
   return room;
 }
 
+export type JoinRoomResult = {
+  room: Room;
+  /** Seat id used in Firebase (may differ from local id after name reclaim) */
+  playerId: string;
+  resumed: boolean;
+};
+
+/**
+ * Join a waiting room, or resume a seat in a live/finished match.
+ * Closing the browser only marks the player offline — they can come back
+ * with the same device id, or reclaim an offline seat by matching name.
+ */
 export async function joinRoom(
   roomId: string,
   password: string,
   localPlayer: LocalPlayer,
-): Promise<Room> {
+): Promise<JoinRoomResult> {
   await ensureFirebaseAuth();
   const id = roomId.trim().toUpperCase();
   const snapshot = await get(roomRef(id));
@@ -104,21 +116,54 @@ export async function joinRoom(
     throw new Error("Wrong room password.");
   }
 
-  if (room.status !== "waiting") {
-    throw new Error("This room already started.");
+  const players = room.players ?? {};
+  let seatId = localPlayer.id;
+  let existing = players[seatId];
+  let resumed = false;
+
+  // Same browser / same player id → always allowed back into a live match
+  if (existing && room.status !== "waiting") {
+    resumed = true;
   }
 
-  const players = room.players ?? {};
-  const existing = players[localPlayer.id];
+  // Different device / cleared storage → reclaim offline seat by name
+  if (!existing && room.status !== "waiting") {
+    const nameKey = localPlayer.name.trim().toLowerCase();
+    const reclaimable = Object.values(players).find(
+      (p) =>
+        !p.online &&
+        p.name.trim().toLowerCase() === nameKey &&
+        nameKey.length > 0,
+    );
+    if (!reclaimable) {
+      throw new Error(
+        room.status === "finished"
+          ? "This match has finished."
+          : "This room already started. Use the same name to rejoin your seat.",
+      );
+    }
+    existing = reclaimable;
+    seatId = reclaimable.id;
+    resumed = true;
+  }
+
   const playerCount = Object.keys(players).length;
 
-  if (!existing && playerCount >= room.maxPlayers) {
+  if (!existing && room.status === "waiting" && playerCount >= room.maxPlayers) {
     throw new Error(`Room is full (max ${room.maxPlayers} players).`);
   }
 
   const isFirst = !existing && playerCount === 0;
   const player: Player = existing
-    ? { ...existing, name: localPlayer.name, online: true }
+    ? {
+        ...existing,
+        // Keep seat identity; allow name refresh only in waiting lobby
+        name:
+          room.status === "waiting"
+            ? localPlayer.name
+            : existing.name,
+        online: true,
+      }
     : {
         id: localPlayer.id,
         name: localPlayer.name,
@@ -128,28 +173,34 @@ export async function joinRoom(
         joinedAt: Date.now(),
       };
 
+  seatId = player.id;
+
   const updates: Record<string, unknown> = {
-    [`players/${localPlayer.id}`]: player,
+    [`players/${seatId}`]: player,
   };
   if (isFirst || !room.hostId) {
-    updates.hostId = localPlayer.id;
+    updates.hostId = seatId;
     player.isHost = true;
-    updates[`players/${localPlayer.id}`] = player;
+    updates[`players/${seatId}`] = player;
   }
 
   await update(roomRef(id), updates);
 
-  const presence = playerRef(id, localPlayer.id);
+  const presence = playerRef(id, seatId);
   await onDisconnect(presence).update({ online: false });
 
   return {
-    ...room,
-    id,
-    hostId: (updates.hostId as string) ?? room.hostId,
-    players: {
-      ...players,
-      [localPlayer.id]: player,
+    room: {
+      ...room,
+      id,
+      hostId: (updates.hostId as string) ?? room.hostId,
+      players: {
+        ...players,
+        [seatId]: player,
+      },
     },
+    playerId: seatId,
+    resumed,
   };
 }
 
@@ -288,6 +339,7 @@ export async function leaveRoom(
       dice: null,
       selectableTokenIds: [],
       consecutiveSixes: 0,
+      turnStartedAt: turnColor === game.turnColor ? game.turnStartedAt : Date.now(),
       message: `${leaver.name} left. ${turnColor}'s turn.`,
     });
 

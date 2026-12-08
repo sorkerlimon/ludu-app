@@ -9,6 +9,7 @@ import {
   progressToCell,
 } from "@/lib/ludo/board";
 import type { GameState, Player, PlayerColor } from "@/lib/types";
+import { MATCH_GO_MS, TURN_SECONDS, TURN_TIME_MS } from "@/lib/types";
 import { SafeZoneIcon } from "@/components/SafeZoneIcon";
 
 type Props = {
@@ -19,6 +20,8 @@ type Props = {
   onMoveToken: (tokenId: number) => void;
   /** Fired after dice spin + number reveal — safe time to auto-move */
   onRollAnimationDone?: (game: GameState) => void;
+  /** Fired when the current turn's countdown hits zero */
+  onTurnTimeout?: () => void | Promise<void>;
   busy?: boolean;
 };
 
@@ -26,6 +29,7 @@ const DICE_FACES = ["⚀", "⚁", "⚂", "⚃", "⚄", "⚅"];
 const ROLL_MS = 1000;
 const REVEAL_MS = 1200;
 const SPIN_MS = 80;
+const TICK_MS = 250;
 
 export function LudoBoard({
   game,
@@ -34,11 +38,10 @@ export function LudoBoard({
   onRoll,
   onMoveToken,
   onRollAnimationDone,
+  onTurnTimeout,
   busy,
 }: Props) {
   const isMyTurn = myColor != null && myColor === game.turnColor;
-  const canRoll = isMyTurn && game.dice == null && !game.winner;
-  const canMove = isMyTurn && game.dice != null && !game.winner;
 
   const [rolling, setRolling] = useState(false);
   const [spinFace, setSpinFace] = useState(1);
@@ -54,8 +57,71 @@ export function LudoBoard({
   const faceTimer = useRef<number | null>(null);
   const gameRef = useRef(game);
   const onDoneRef = useRef(onRollAnimationDone);
-  gameRef.current = game;
-  onDoneRef.current = onRollAnimationDone;
+  const onTurnTimeoutRef = useRef(onTurnTimeout);
+  const lastTimeoutFire = useRef(0);
+
+  // Keep latest game + callbacks in refs (after commit, not during render)
+  useEffect(() => {
+    gameRef.current = game;
+    onDoneRef.current = onRollAnimationDone;
+    onTurnTimeoutRef.current = onTurnTimeout;
+  });
+
+  // ── Clocks: kickoff 3-2-1 + 60s turn timer ─────────────────────
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (game.winner) return;
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setNowMs(now);
+      const current = gameRef.current;
+      const kickoffAt = current.kickoffAt;
+      if (kickoffAt != null && now < kickoffAt) return;
+      const startedAt = current.turnStartedAt;
+      if (startedAt == null) return;
+      if (now - startedAt < TURN_TIME_MS) return;
+      if (now - lastTimeoutFire.current < 1500) return;
+      lastTimeoutFire.current = now;
+      void onTurnTimeoutRef.current?.();
+    }, TICK_MS);
+    return () => window.clearInterval(id);
+  }, [game.winner]);
+
+  const kickoffAt = game.kickoffAt;
+  const beforeKickoff =
+    kickoffAt != null && !game.winner && nowMs < kickoffAt;
+  const showGo =
+    kickoffAt != null &&
+    !game.winner &&
+    nowMs >= kickoffAt &&
+    nowMs < kickoffAt + MATCH_GO_MS;
+  const showKickoff = beforeKickoff || showGo;
+  const countdownSec = beforeKickoff
+    ? Math.max(1, Math.ceil((kickoffAt! - nowMs) / 1000))
+    : 0;
+  /** Dice locked through 3-2-1 and the brief "GO!" beat */
+  const playLocked = showKickoff;
+
+  const canRoll =
+    isMyTurn && game.dice == null && !game.winner && !playLocked;
+  const canMove =
+    isMyTurn && game.dice != null && !game.winner && !playLocked;
+
+  /** Timer only appears once kickoff overlay is done */
+  const hasTurnTimer =
+    game.turnStartedAt != null &&
+    !game.winner &&
+    !playLocked &&
+    nowMs >= (game.turnStartedAt as number);
+  const remainingMs = hasTurnTimer
+    ? Math.max(0, (game.turnStartedAt as number) + TURN_TIME_MS - nowMs)
+    : TURN_TIME_MS;
+  const remainingSec = hasTurnTimer
+    ? Math.max(0, Math.ceil(remainingMs / 1000))
+    : TURN_SECONDS;
+  const urgent = hasTurnTimer && remainingSec <= 10;
+  // ──────────────────────────────────────────────────────────────
 
   const diceAnimating = rolling || boardBurst != null;
   const canMoveNow = canMove && !diceAnimating;
@@ -89,6 +155,8 @@ export function LudoBoard({
     diceSeat ?? (game.winner ? null : game.turnColor);
   const shownDice =
     boardBurst ?? (rolling ? spinFace : null) ?? game.dice ?? null;
+  const timerFraction = TURN_TIME_MS > 0 ? remainingMs / TURN_TIME_MS : 0;
+  const timerClock = `0:${String(remainingSec).padStart(2, "0")}`;
 
   function clearTimers() {
     if (spinTimer.current) {
@@ -222,15 +290,37 @@ export function LudoBoard({
       <p className="game-status-line" role="status">
         {game.winner
           ? `${game.winner.toUpperCase()} wins!`
-          : rolling
-            ? "Rolling…"
-            : game.message ||
-              (isMyTurn
-                ? "Your turn"
-                : `Waiting for ${turnPlayer?.name ?? "opponent"}`)}
+          : beforeKickoff
+            ? "Match starting…"
+            : showGo
+              ? "Match started!"
+              : rolling
+                ? "Rolling…"
+                : game.message ||
+                  (isMyTurn
+                    ? "Your turn"
+                    : `Waiting for ${turnPlayer?.name ?? "opponent"}`)}
+        {hasTurnTimer && !rolling && !game.winner && !showKickoff && (
+          <span className={`status-timer ${urgent ? "urgent" : ""}`}>
+            ⏱ {timerClock}
+          </span>
+        )}
       </p>
 
       <div className="board-stage">
+        {showKickoff && (
+          <div className="match-kickoff" role="status" aria-live="assertive">
+            <p className="match-kickoff-label">
+              {showGo ? "Match started" : "Get ready"}
+            </p>
+            <span
+              className={`match-kickoff-num ${showGo ? "is-go" : ""}`}
+              key={showGo ? "go" : countdownSec}
+            >
+              {showGo ? "GO!" : countdownSec}
+            </span>
+          </div>
+        )}
         <div className="board-wrap" role="grid" aria-label="Ludo board">
           {game.activeColors.map((color) => {
             const player = players.find((p) => p.color === color);
@@ -253,6 +343,27 @@ export function LudoBoard({
                   </strong>
                   <span>{home}/4 home</span>
                 </div>
+
+                {isTurn && hasTurnTimer && (
+                  <span
+                    className={`turn-timer ${urgent ? "urgent" : ""}`}
+                    role="timer"
+                    aria-label={`${remainingSec} seconds left to roll`}
+                  >
+                    <span
+                      className="turn-timer-ring"
+                      style={{
+                        background: `conic-gradient(${
+                          urgent ? "#ff5b5b" : "#ff8500"
+                        } ${timerFraction * 360}deg, rgba(255, 255, 255, 0.1) 0deg)`,
+                      }}
+                      aria-hidden
+                    />
+                    <span className="turn-timer-num" key={remainingSec}>
+                      {remainingSec}
+                    </span>
+                  </span>
+                )}
 
                 {showDice && (
                   <button

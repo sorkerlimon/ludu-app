@@ -9,8 +9,8 @@ export default function Home() {
           <p className="brand-tagline">Game Of Unity</p>
           <h1>Ludoo</h1>
           <p>
-            Enter the room ID and password from your host, then join the match
-            live with friends.
+            Enter the room ID and password from your host. If you close the
+            browser mid-match, join again with the same name to resume.
           </p>
           <div className="color-row" aria-hidden>
             <span className="color-dot" />

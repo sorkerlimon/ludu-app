@@ -1,11 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { LudoBoard } from "@/components/LudoBoard";
-import { moveToken, rollDice } from "@/lib/game";
-import { getLocalPlayer } from "@/lib/player";
+import {
+  moveToken,
+  passTurnOnTimeout,
+  rollDice,
+  tryAutoStartWhenFull,
+} from "@/lib/game";
+import { clearLastRoom, getLocalPlayer, saveLastRoom } from "@/lib/player";
 import {
   leaveRoom,
   setPlayerOnline,
@@ -38,6 +43,7 @@ export function RoomLobby({ roomId }: { roomId: string }) {
   const [busy, setBusy] = useState(false);
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const autoStartTried = useRef(false);
 
   useEffect(() => {
     const player = getLocalPlayer();
@@ -74,6 +80,33 @@ export function RoomLobby({ roomId }: { roomId: string }) {
     };
   }, [roomId, localPlayer]);
 
+  // Remember this room so closing the browser can still resume from home
+  useEffect(() => {
+    if (!room || !localPlayer) return;
+    if (!room.players?.[localPlayer.id]) return;
+    if (!room.password) return;
+    saveLastRoom(room.id, room.password);
+  }, [room, localPlayer]);
+
+  // Auto-start as soon as the room is full and everyone is online
+  useEffect(() => {
+    if (!room || !localPlayer) return;
+    if (room.status !== "waiting") {
+      autoStartTried.current = false;
+      return;
+    }
+    const list = Object.values(room.players ?? {});
+    const full =
+      list.length >= room.maxPlayers && list.every((p) => p.online);
+    if (!full) {
+      autoStartTried.current = false;
+      return;
+    }
+    if (autoStartTried.current) return;
+    autoStartTried.current = true;
+    void tryAutoStartWhenFull(roomId);
+  }, [room, roomId, localPlayer]);
+
   if (!ready || !localPlayer) {
     return (
       <div className="room-shell">
@@ -109,6 +142,7 @@ export function RoomLobby({ roomId }: { roomId: string }) {
     setError(null);
     try {
       await leaveRoom(roomId, self.id);
+      clearLastRoom();
       router.push("/");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not leave.");
@@ -138,6 +172,15 @@ export function RoomLobby({ roomId }: { roomId: string }) {
       setError(err instanceof Error ? err.message : "Could not move.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleTurnTimeout() {
+    try {
+      await passTurnOnTimeout(roomId);
+    } catch {
+      // Transaction-guarded in lib/game.ts — transient failures are harmless;
+      // the countdown re-fires or another client advances the turn.
     }
   }
 
@@ -266,7 +309,12 @@ export function RoomLobby({ roomId }: { roomId: string }) {
       {error && <p className="form-error">{error}</p>}
 
       {room?.status === "waiting" && (
-        <p className="form-hint">Waiting for the admin to start the game…</p>
+        <p className="form-hint">
+          {players.length >= (room.maxPlayers ?? 2) &&
+          players.every((p) => p.online)
+            ? "All players ready — starting match…"
+            : `Waiting for players (${players.length}/${room.maxPlayers}). Match starts automatically when the room is full.`}
+        </p>
       )}
 
       {playing && room?.game && (
@@ -277,6 +325,7 @@ export function RoomLobby({ roomId }: { roomId: string }) {
           onRoll={handleRoll}
           onMoveToken={handleMove}
           onRollAnimationDone={handleRollAnimationDone}
+          onTurnTimeout={handleTurnTimeout}
           busy={busy || room.status === "finished"}
         />
       )}

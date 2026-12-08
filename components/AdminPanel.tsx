@@ -549,7 +549,7 @@ function RoomCard({
             disabled={busy || playerCount(room) < 1}
             onClick={onStart}
           >
-            Start match
+            Start now
           </button>
         )}
         {canSpectate && (

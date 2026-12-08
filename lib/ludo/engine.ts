@@ -47,6 +47,7 @@ export function createInitialGame(activeColors: PlayerColor[]): GameState {
     message: `${label(activeColors[0])} rolls first`,
     winner: null,
     activeColors,
+    turnStartedAt: Date.now(),
   };
 }
 
@@ -264,6 +265,7 @@ export function applyRoll(game: GameState, dice: number): GameState {
       consecutiveSixes: 0,
       selectableTokenIds: [],
       turnColor,
+      turnStartedAt: Date.now(),
       lastRoll,
       message: `${label(game.turnColor)} rolled three 6s — turn skipped. ${label(turnColor)}'s turn.`,
     };
@@ -284,6 +286,7 @@ export function applyRoll(game: GameState, dice: number): GameState {
         ...withDice,
         dice: null,
         selectableTokenIds: [],
+        turnStartedAt: Date.now(),
         message: `No moves for ${dice}. ${label(game.turnColor)} rolls again.`,
       };
     }
@@ -294,6 +297,7 @@ export function applyRoll(game: GameState, dice: number): GameState {
       consecutiveSixes: 0,
       selectableTokenIds: [],
       turnColor,
+      turnStartedAt: Date.now(),
       message: `No moves. ${label(turnColor)}'s turn.`,
     };
   }
@@ -384,6 +388,7 @@ export function applyMove(game: GameState, tokenId: number): GameState {
       dice: null,
       consecutiveSixes: captured && dice !== 6 ? 0 : game.consecutiveSixes,
       selectableTokenIds: [],
+      turnStartedAt: Date.now(),
       message: captured
         ? `${label(color)} killed ${capturedName}! Roll again.`
         : finishedNow
@@ -400,7 +405,23 @@ export function applyMove(game: GameState, tokenId: number): GameState {
     consecutiveSixes: 0,
     selectableTokenIds: [],
     turnColor,
+    turnStartedAt: Date.now(),
     message: `${label(turnColor)}'s turn — roll the dice.`,
+  };
+}
+
+/** Turn timer ran out — pass the dice to the next player. */
+export function applyTurnTimeout(game: GameState): GameState {
+  if (game.winner) return game;
+  const turnColor = nextTurnColor(game, game.turnColor);
+  return {
+    ...game,
+    dice: null,
+    consecutiveSixes: 0,
+    selectableTokenIds: [],
+    turnColor,
+    turnStartedAt: Date.now(),
+    message: `⏰ Time's up! ${label(turnColor)}'s turn.`,
   };
 }
 
@@ -443,6 +464,17 @@ export function sanitizeGame(game: GameState): GameState {
 
   if (game.startedAt != null && Number.isFinite(Number(game.startedAt))) {
     sanitized.startedAt = Number(game.startedAt);
+  }
+
+  if (
+    game.turnStartedAt != null &&
+    Number.isFinite(Number(game.turnStartedAt))
+  ) {
+    sanitized.turnStartedAt = Number(game.turnStartedAt);
+  }
+
+  if (game.kickoffAt != null && Number.isFinite(Number(game.kickoffAt))) {
+    sanitized.kickoffAt = Number(game.kickoffAt);
   }
 
   if (game.lastRoll && Number.isFinite(Number(game.lastRoll.value))) {

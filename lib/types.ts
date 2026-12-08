@@ -2,6 +2,14 @@ export const PLAYER_COLORS = ["red", "green", "yellow", "blue"] as const;
 
 export type PlayerColor = (typeof PLAYER_COLORS)[number];
 
+/** Each player has this long to roll (and move) before the turn auto-skips. */
+export const TURN_TIME_MS = 60_000;
+export const TURN_SECONDS = 60;
+
+/** 3 → 2 → 1 kickoff overlay before the first roll is allowed. */
+export const MATCH_COUNTDOWN_MS = 3_000;
+export const MATCH_GO_MS = 900;
+
 export type RoomStatus = "waiting" | "playing" | "finished";
 
 export type Player = {
@@ -29,6 +37,10 @@ export type GameState = {
   winner: PlayerColor | null;
   activeColors: PlayerColor[];
   startedAt?: number;
+  /** When the current turn started (Date.now()) — drives the 60s countdown */
+  turnStartedAt?: number;
+  /** When play officially begins (after 3-2-1). Dice locked until then. */
+  kickoffAt?: number;
   /** Latest roll for UI animation (kept after auto-moves clear dice) */
   lastRoll?: { value: number; at: number; color: PlayerColor };
 };

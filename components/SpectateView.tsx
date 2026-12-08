@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { LudoBoard } from "@/components/LudoBoard";
 import { isAdminAuthed } from "@/lib/admin-auth";
+import { passTurnOnTimeout } from "@/lib/game";
 import { subscribeToRoom } from "@/lib/rooms";
 import type { Player, Room } from "@/lib/types";
 
@@ -88,7 +89,10 @@ export function SpectateView({ roomId }: { roomId: string }) {
       {error && <p className="form-error">{error}</p>}
 
       {room?.status === "waiting" && (
-        <p className="form-hint">Match has not started yet. Waiting…</p>
+        <p className="form-hint">
+          Waiting for players — match starts automatically when the room is
+          full.
+        </p>
       )}
 
       {playing && room?.game && (
@@ -98,6 +102,7 @@ export function SpectateView({ roomId }: { roomId: string }) {
           players={players}
           onRoll={() => undefined}
           onMoveToken={() => undefined}
+          onTurnTimeout={() => passTurnOnTimeout(roomId).catch(() => undefined)}
         />
       )}
 

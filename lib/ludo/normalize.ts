@@ -65,6 +65,12 @@ export function normalizeGame(raw: GameState | null | undefined): GameState | un
   if (raw.startedAt != null) {
     normalized.startedAt = Number(raw.startedAt);
   }
+  if (raw.turnStartedAt != null && Number.isFinite(Number(raw.turnStartedAt))) {
+    normalized.turnStartedAt = Number(raw.turnStartedAt);
+  }
+  if (raw.kickoffAt != null && Number.isFinite(Number(raw.kickoffAt))) {
+    normalized.kickoffAt = Number(raw.kickoffAt);
+  }
   if (lastRoll) {
     normalized.lastRoll = lastRoll;
   }

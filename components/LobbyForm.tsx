@@ -3,7 +3,13 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { isFirebaseConfigured } from "@/lib/firebase";
-import { ensureLocalPlayer, getLocalPlayer } from "@/lib/player";
+import {
+  bindLocalPlayer,
+  ensureLocalPlayer,
+  getLastRoom,
+  getLocalPlayer,
+  saveLastRoom,
+} from "@/lib/player";
 import { joinRoom } from "@/lib/rooms";
 
 export function LobbyForm() {
@@ -14,9 +20,16 @@ export function LobbyForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [hasLastRoom, setHasLastRoom] = useState(false);
 
   useEffect(() => {
     setName(getLocalPlayer()?.name ?? "");
+    const last = getLastRoom();
+    if (last) {
+      setRoomId(last.roomId);
+      setPassword(last.password);
+      setHasLastRoom(true);
+    }
   }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -45,9 +58,16 @@ export function LobbyForm() {
 
     setLoading(true);
     try {
-      const player = ensureLocalPlayer(name);
-      const room = await joinRoom(roomId, password, player);
-      router.push(`/room/${room.id}`);
+      let player = ensureLocalPlayer(name);
+      const result = await joinRoom(roomId, password, player);
+
+      // If we reclaimed an offline seat under a different id, stick to that seat
+      if (result.playerId !== player.id) {
+        player = bindLocalPlayer(result.playerId, player.name);
+      }
+
+      saveLastRoom(result.room.id, password);
+      router.push(`/room/${result.room.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong.");
     } finally {
@@ -57,7 +77,9 @@ export function LobbyForm() {
 
   return (
     <div className="lobby-panel">
-      <h2 className="lobby-title">Join room</h2>
+      <h2 className="lobby-title">
+        {hasLastRoom ? "Join / resume room" : "Join room"}
+      </h2>
       <form className="lobby-form" onSubmit={handleSubmit}>
         <label>
           <span>Your name</span>
@@ -108,7 +130,11 @@ export function LobbyForm() {
         )}
 
         <button className="primary-btn" type="submit" disabled={loading}>
-          {loading ? "Connecting…" : "Join lobby"}
+          {loading
+            ? "Connecting…"
+            : hasLastRoom
+              ? "Join / resume match"
+              : "Join lobby"}
         </button>
       </form>
     </div>
